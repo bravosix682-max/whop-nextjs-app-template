@@ -1,66 +1,48 @@
 // @ts-nocheck
 import Link from "next/link";
-import { KIND_COLOR, KIND_LABEL, KINDS, loadAnalytics } from "@/lib/analytics";
+import { KIND_LABEL, KINDS, loadAnalytics } from "@/lib/analytics";
+import { compact } from "@/lib/chart-math";
 import { listChannels } from "@/lib/delivery-db";
 import { FEATURES } from "@/lib/plans";
+import { AnalyticsChart } from "./analytics-chart";
 import { BrandIcon } from "./brand";
 import { Icon } from "./icons";
 import { ExportButton } from "./interactive";
 
-const pct = (a: number, b: number) => (b > 0 ? `${Math.round((a / b) * 100)}%` : "-");
 const nf = (n: number) => Number(n).toLocaleString("en-US");
+const rate = (a: number, b: number) => (b > 0 ? (a / b) * 100 : null);
+const p1 = (v: number | null) => (v === null ? "-" : `${v.toFixed(1).replace(/\.0$/, "")}%`);
 
-function Line({ labels, a, b, la, lb }: any) {
-	const W = 640, H = 190, P = 30;
-	const max = Math.max(1, ...a, ...b);
-	const x = (i: number) => P + (labels.length <= 1 ? 0 : (i * (W - 2 * P)) / (labels.length - 1));
-	const y = (v: number) => H - P - (v / max) * (H - 2 * P);
-	const pts = (arr: number[]) => arr.map((v, i) => `${x(i)},${y(v)}`).join(" ");
-	return (
-		<svg viewBox={`0 0 ${W} ${H}`} className="an-chart" role="img">
-			{[0, 0.5, 1].map((t) => <line key={t} x1={P} x2={W - P} y1={y(max * t)} y2={y(max * t)} className="an-grid" />)}
-			<polygon points={`${x(0)},${H - P} ${pts(a)} ${x(a.length - 1)},${H - P}`} fill="#ff5a1f" opacity="0.12" />
-			<polyline points={pts(a)} fill="none" stroke="#ff5a1f" strokeWidth="2.5" strokeLinejoin="round" />
-			<polyline points={pts(b)} fill="none" stroke="#26a5e4" strokeWidth="2.5" strokeLinejoin="round" />
-			{a.map((v: number, i: number) => <circle key={`a${i}`} cx={x(i)} cy={y(v)} r="4" fill="#ff5a1f" className="an-pt"><title>{`${labels[i]}: ${v} ${la}`}</title></circle>)}
-			{b.map((v: number, i: number) => <circle key={`b${i}`} cx={x(i)} cy={y(v)} r="4" fill="#26a5e4" className="an-pt"><title>{`${labels[i]}: ${v} ${lb}`}</title></circle>)}
-			<text x={P - 6} y={y(max) + 4} textAnchor="end" className="an-axis">{max}</text>
-			<text x={P} y={H - 8} className="an-axis">{labels[0]}</text>
-			<text x={W - P} y={H - 8} textAnchor="end" className="an-axis">{labels[labels.length - 1]}</text>
-		</svg>
-	);
+function change(cur: number | null, prev: number | null, pts = false) {
+	if (cur === null || prev === null) return { text: "-", dir: "flat" };
+	if (pts) {
+		const d = cur - prev;
+		if (Math.abs(d) < 0.05) return { text: "0 pts", dir: "flat" };
+		return { text: `${d > 0 ? "+" : ""}${d.toFixed(1)} pts`, dir: d > 0 ? "up" : "down" };
+	}
+	if (prev === 0) return cur > 0 ? { text: "New", dir: "up" } : { text: "-", dir: "flat" };
+	const d = ((cur - prev) / prev) * 100;
+	if (Math.abs(d) < 0.05) return { text: "0%", dir: "flat" };
+	return { text: `${d > 0 ? "+" : ""}${d.toFixed(1)}%`, dir: d > 0 ? "up" : "down" };
 }
 
-function Donut({ ok, bad }: any) {
-	const t = ok + bad, r = 46, c = 2 * Math.PI * r;
-	const okLen = t ? (ok / t) * c : 0, badLen = t ? (bad / t) * c : 0;
+function Kpi({ label, value, ch, hint }: any) {
 	return (
-		<svg viewBox="0 0 120 120" className="an-donut" role="img">
-			<g transform="rotate(-90 60 60)">
-				<circle cx="60" cy="60" r={r} fill="none" stroke="var(--soft)" strokeWidth="14" />
-				{okLen > 0 && <circle cx="60" cy="60" r={r} fill="none" stroke="#3ecf8e" strokeWidth="14" strokeDasharray={`${okLen} ${c - okLen}`}><title>{`${ok} delivered`}</title></circle>}
-				{badLen > 0 && <circle cx="60" cy="60" r={r} fill="none" stroke="#ff4d5e" strokeWidth="14" strokeDasharray={`${badLen} ${c - badLen}`} strokeDashoffset={-okLen}><title>{`${bad} failed`}</title></circle>}
-			</g>
-			<text x="60" y="58" textAnchor="middle" className="an-donut-n">{pct(ok, t)}</text>
-			<text x="60" y="74" textAnchor="middle" className="an-axis">success</text>
-		</svg>
-	);
-}
-
-function Kpi({ icon, label, value, hint }: any) {
-	return (
-		<div className="an-card an-stat">
-			<span className="ico"><Icon name={icon} size={18} /></span>
-			<b>{value}</b>
-			<span>{label}</span>
-			<span className="an-muted an-hint2">{hint}</span>
+		<div className="an-kpi">
+			<span className="an-kpi-label">{label}</span>
+			<b className="an-kpi-value">{value}</b>
+			<span className={`an-delta ${ch.dir}`}>
+				{ch.dir === "up" ? "▲ " : ch.dir === "down" ? "▼ " : ""}
+				{ch.dir === "flat" ? "-" : ch.text}
+				<small>{hint}</small>
+			</span>
 		</div>
 	);
 }
 
-export async function AnalyticsView({ experienceId, posts, plan, stats, searchParams }: any) {
+export async function AnalyticsView({ experienceId, posts, plan, searchParams }: any) {
 	const sp: any = await searchParams;
-	const range = [7, 14, 30].includes(Number(sp?.range)) ? Number(sp.range) : 30;
+	const range = [7, 14, 30, 90].includes(Number(sp?.range)) ? Number(sp.range) : 30;
 	const ch = KINDS.includes(sp?.ch) ? sp.ch : "all";
 	const postId = typeof sp?.post === "string" ? sp.post : "";
 	const f = FEATURES[plan];
@@ -76,141 +58,204 @@ export async function AnalyticsView({ experienceId, posts, plan, stats, searchPa
 		return (
 			<>
 				<div className="an-head"><h1>Analytics</h1></div>
-				<div className="an-card"><p className="an-error">Analytics could not load. Make sure you ran the latest SQL in Supabase, then reload.</p></div>
+				<div className="an-card"><p className="an-error">Analytics could not load right now. Please reload in a moment.</p></div>
 			</>
 		);
 	}
 
 	const kinds = ch === "all" ? KINDS : [ch];
 	const T = data.totals;
-	const sum = (m: string, ks = kinds) => ks.reduce((n: number, k: string) => n + (T[k]?.[m] ?? 0), 0);
-	const inApp = kinds.includes("whop");
-	const sent = sum("sent"), failed = sum("failed"), clicks = sum("clicks");
-	const views = inApp ? T.whop.views : 0, reactions = inApp ? T.whop.reactions : 0, comments = inApp ? T.whop.comments : 0, acks = inApp ? T.whop.acks : 0;
-	const published = posts.filter((p: any) => new Date(p.publish_at) >= new Date(data.since) && new Date(p.publish_at) <= new Date()).length;
-	const engaged = reactions + comments + clicks + acks;
-	const ackPosts = posts.filter((p: any) => p.require_ack);
-	const ackViews = ackPosts.reduce((n: number, p: any) => n + (stats[p.id]?.view_count ?? 0), 0);
-	const ackDone = ackPosts.reduce((n: number, p: any) => n + (stats[p.id]?.ack_count ?? 0), 0);
+	const P = data.prevTotals;
+	const mine = (tot: any, m: string) => kinds.reduce((n: number, k: string) => n + (tot[k]?.[m] ?? 0), 0);
+	const engage = (tot: any) => mine(tot, "reactions") + mine(tot, "comments") + mine(tot, "acks") + mine(tot, "clicks");
+	const views = mine(T, "views");
+	const pViews = mine(P, "views");
+	const engRate = rate(engage(T), views);
+	const pEngRate = rate(engage(P), pViews);
+	const sent = mine(T, "sent");
+	const failed = mine(T, "failed");
+	const delRate = rate(sent, sent + failed);
+	const pDelRate = rate(mine(P, "sent"), mine(P, "sent") + mine(P, "failed"));
 
-	const labels = data.dayList.map((d: string) => d.slice(5));
-	const dayVal = (d: string, fn: (c: any, k: string) => number) => kinds.reduce((n: number, k: string) => n + fn(data.perDay[d]?.[k] ?? {}, k), 0);
-	const seriesViews = data.dayList.map((d: string) => dayVal(d, (c) => c.views ?? 0));
-	const seriesEng = data.dayList.map((d: string) => dayVal(d, (c) => (c.reactions ?? 0) + (c.comments ?? 0) + (c.acks ?? 0) + (c.clicks ?? 0)));
+	const labels = data.dayList.map((d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" }));
+	const series = (ms: string[]) => data.dayList.map((d: string) => ms.reduce((n, m) => n + kinds.reduce((a: number, k: string) => a + (data.perDay[d]?.[k]?.[m] ?? 0), 0), 0));
+	const tabs = [
+		{ key: "reach", label: "Reach", mainLabel: "Views", main: series(["views"]), secondLabel: "Engagements", second: series(["reactions", "comments", "acks", "clicks"]) },
+		{ key: "clicks", label: "Clicks", mainLabel: "Clicks", main: series(["clicks"]) },
+		{ key: "reactions", label: "Reactions", mainLabel: "Reactions", main: series(["reactions"]) },
+		{ key: "comments", label: "Comments", mainLabel: "Comments", main: series(["comments"]) },
+	];
 
-	const scoreOf = (id: string) => {
-		const pp = data.perPost[id] ?? {};
-		let s = 0;
-		for (const k of KINDS) { const c = pp[k] ?? {}; s += (c.views ?? 0) + (c.reactions ?? 0) + (c.comments ?? 0) + (c.clicks ?? 0) + (c.acks ?? 0); }
-		return s;
+	// funnel: counted in announcements
+	const inPeriod = (iso: string) => {
+		const d = String(iso).slice(0, 10);
+		return d >= data.curFrom && d <= data.today;
 	};
-	const top = [...posts].sort((a: any, b: any) => scoreOf(b.id) - scoreOf(a.id)).slice(0, 8);
-	const topMax = Math.max(1, ...top.map((p: any) => scoreOf(p.id)));
-	const noData = published === 0 && sent + failed === 0 && views === 0;
+	const periodPosts = posts.filter((p: any) => inPeriod(p.publish_at));
+	const pm = (id: string, ms: string[]) => ms.reduce((n, m) => n + kinds.reduce((a: number, k: string) => a + (data.perPost[id]?.[k]?.[m] ?? 0), 0), 0);
+	const fSent = periodPosts.length;
+	const fDelivered = periodPosts.filter((p: any) => pm(p.id, ["sent"]) > 0).length;
+	const fSeen = periodPosts.filter((p: any) => pm(p.id, ["views"]) > 0).length;
+	const fEngaged = periodPosts.filter((p: any) => pm(p.id, ["reactions", "comments", "acks", "clicks"]) > 0).length;
+	const stages = [["Sent", fSent], ["Delivered", fDelivered], ["Seen", fSeen], ["Engaged", fEngaged]];
+	const widths = stages.map(([, v]: any) => Math.max(26, Math.min(100, fSent > 0 ? (v / fSent) * 100 : 26)));
 
-	const sel = posts.find((p: any) => p.id === postId);
-	const selData = sel ? data.perPost[sel.id] ?? {} : {};
+	// top announcements
+	const rows = posts
+		.map((p: any) => {
+			const v = pm(p.id, ["views"]);
+			const e = pm(p.id, ["reactions", "comments", "acks", "clicks"]);
+			return { p, v, e, rate: rate(e, v), score: v + e * 3 };
+		})
+		.filter((r: any) => r.score > 0)
+		.sort((a: any, b: any) => b.score - a.score)
+		.slice(0, 5);
+	const maxRate = Math.max(1, ...rows.map((r: any) => r.rate ?? 0));
+	const maxV = Math.max(1, ...rows.map((r: any) => r.v));
+
+	// insight (only from real numbers)
+	let insight = "Post a few announcements and your insights will show up here.";
+	const worst = KINDS.filter((k) => T[k].failed > 0).sort((a, b) => T[b].failed - T[a].failed)[0];
+	const clickTop = KINDS.filter((k) => T[k].clicks > 0).sort((a, b) => T[b].clicks - T[a].clicks)[0];
+	const allSent = KINDS.reduce((n, k) => n + T[k].sent, 0);
+	const allFailed = KINDS.reduce((n, k) => n + T[k].failed, 0);
+	const vc = change(mine(T, "views"), pViews);
+	if (allFailed > 0 && allFailed / Math.max(1, allSent + allFailed) >= 0.1) insight = `${Math.round((allFailed / (allSent + allFailed)) * 100)}% of deliveries failed, mostly on ${KIND_LABEL[worst]}. Check Settings, Recent deliveries.`;
+	else if (clickTop) insight = `${KIND_LABEL[clickTop]} drives the most link clicks (${nf(T[clickTop].clicks)}) in this period.`;
+	else if (vc.dir === "up" && vc.text !== "New" && views > 0) insight = `Views are ${vc.text.replace("+", "up ")} compared with the previous ${range} days.`;
+	else if (views > 0) insight = `${nf(views)} views in the last ${range} days. Add a poll or an "I've read this" to get more people to respond.`;
+
+	const sel = postId ? posts.find((p: any) => p.id === postId) : null;
 	const selErrors = sel ? data.logs.filter((l: any) => l.announcement_id === sel.id && !l.ok) : [];
+	const noData = views + engage(T) + sent + failed === 0;
 
 	const csv = [
 		["title", "published", "views", "reactions", "comments", "confirmed", "clicks", "deliveries_sent", "deliveries_failed"].join(","),
 		...posts.map((p: any) => {
-			const pp = data.perPost[p.id] ?? {};
-			const s = (m: string) => KINDS.reduce((n, k) => n + (pp[k]?.[m] ?? 0), 0);
+			const s = (m: string) => KINDS.reduce((n, k) => n + (data.perPost[p.id]?.[k]?.[m] ?? 0), 0);
 			return [`"${String(p.title).replace(/"/g, '""')}"`, p.publish_at, s("views"), s("reactions"), s("comments"), s("acks"), s("clicks"), s("sent"), s("failed")].join(",");
 		}),
 	].join("\n");
 
-	const charts = (
+	const rangeLabel = `Last ${range} days`;
+
+	const body = (
 		<>
-			<div className="an-card">
-				<div className="an-row"><h2 className="an-title">Views and engagement over time</h2>
-					<div className="an-legend"><span><i style={{ background: "#ff5a1f" }} />Views (in Whop)</span><span><i style={{ background: "#26a5e4" }} />Engagement</span></div>
-				</div>
-				<Line labels={labels} a={seriesViews} b={seriesEng} la="views" lb="engagement actions" />
-				<p className="an-muted">Engagement = reactions, comments, confirmations and link clicks. Hover a dot for the exact number.</p>
+			{data.warnings.length > 0 && (
+				<div className="an-card an-warn">Some numbers could not be loaded ({data.warnings.join(", ")}). Everything else on this page is accurate.</div>
+			)}
+			{noData && <div className="an-card"><p className="an-muted">No views, reactions or deliveries recorded in this period yet. Your charts fill in as members respond and your posts go out.</p></div>}
+
+			<div className="an-kpis2">
+				<Kpi label="Total views" value={compact(views)} ch={change(views, pViews)} hint="vs previous period" />
+				<Kpi label="Engagement rate" value={p1(engRate)} ch={change(engRate, pEngRate, true)} hint="vs previous period" />
+				<Kpi label="Delivery rate" value={p1(delRate)} ch={change(delRate, pDelRate, true)} hint={`${nf(sent)} of ${nf(sent + failed)} sent`} />
+				<Kpi label="Announcements sent" value={nf(data.published)} ch={change(data.published, data.prevPublished)} hint="vs previous period" />
 			</div>
 
-			<div className="an-two">
-				<div className="an-card">
-					<h2 className="an-title">Delivery success</h2>
-					<div className="an-donut-wrap">
-						<Donut ok={sent} bad={failed} />
-						<div className="an-legend col"><span><i style={{ background: "#3ecf8e" }} />{nf(sent)} delivered</span><span><i style={{ background: "#ff4d5e" }} />{nf(failed)} failed</span><span><i style={{ background: "#8a7d76" }} />{nf(kinds.reduce((n: number, k: string) => n + (data.pending[k] ?? 0), 0))} pending</span></div>
+			<div className="an-ana-row">
+				<div className="an-card an-ana-card">
+					<div className="an-card-title"><h2>Reach &amp; engagement</h2><span className="an-chip-static">{rangeLabel}</span></div>
+					<AnalyticsChart labels={labels} tabs={tabs} />
+				</div>
+				<div className="an-card an-ana-card">
+					<div className="an-card-title"><h2>Audience funnel</h2><span className="an-chip-static">Announcements</span></div>
+					<div className="an-funnel">
+						{stages.map(([name, v]: any, i: number) => {
+							const w = widths[i];
+							const wn = i < stages.length - 1 ? widths[i + 1] : w * 0.62;
+							const ins = Math.max(0, ((w - wn) / 2 / w) * 100);
+							return (
+								<div className="an-fstage" key={name}>
+									<div className="an-ftrap-wrap">
+										<div className={`an-ftrap${i === stages.length - 1 ? " last" : ""}`} style={{ width: `${w}%`, clipPath: `polygon(0 0, 100% 0, ${100 - ins}% 100%, ${ins}% 100%)` }} />
+									</div>
+									<div className="an-flabel"><span>{name}</span><b>{nf(v)}</b></div>
+								</div>
+							);
+						})}
 					</div>
 				</div>
-				<div className="an-card">
-					<h2 className="an-title">Engagement funnel</h2>
-					{[["Delivered", sent, "#3ecf8e"], ["Viewed in Whop", views, "#ff5a1f"], ["Engaged", engaged, "#26a5e4"]].map(([l, v, c]: any) => {
-						const m = Math.max(1, sent, views, engaged);
-						return (
-							<div key={l} className="an-bar-row">
-								<div className="an-bar-top"><span>{l}</span><span className="an-muted">{nf(v)}</span></div>
-								<div className="an-bar"><i style={{ width: `${(v / m) * 100}%`, background: c }} /></div>
-							</div>
-						);
-					})}
-					<p className="an-muted">Views and reactions are measured inside Whop. Other platforms report deliveries and clicks.</p>
-				</div>
 			</div>
 
-			<div className="an-card">
-				<h2 className="an-title">Platform comparison</h2>
-				<div className="an-ptable">
-					<div className="an-prow head"><span>Platform</span><span>Delivered</span><span>Failed</span><span>Pending</span><span>Success</span><span>Clicks</span><span>Recipients</span></div>
-					{KINDS.map((k) => {
-						const c = T[k];
-						const isWhop = k === "whop";
-						return (
-							<Link key={k} href={href({ ch: ch === k ? "all" : k })} prefetch={false} className={`an-prow${ch === k ? " on" : ""}`}>
-								<span className="an-pl"><BrandIcon kind={k} size={16} />{KIND_LABEL[k]}</span>
-								<span>{isWhop ? `${nf(c.views)} views` : nf(c.sent)}</span>
-								<span>{isWhop ? `${nf(c.reactions)} reactions` : nf(c.failed)}</span>
-								<span>{isWhop ? `${nf(c.comments)} comments` : nf(data.pending[k] ?? 0)}</span>
-								<span>{isWhop ? "-" : pct(c.sent, c.sent + c.failed)}</span>
-								<span>{nf(c.clicks)}</span>
-								<span>{k === "email" && data.emailRecipients ? nf(data.emailRecipients) : "-"}</span>
-							</Link>
-						);
-					})}
+			<div className="an-ana-row">
+				<div className="an-ana-col">
+					<div className="an-card an-ana-card">
+						<div className="an-card-title"><h2>Platform performance</h2><span className="an-chip-static">{ch === "all" ? "All channels" : KIND_LABEL[ch]}</span></div>
+						<div className="an-plat">
+							{KINDS.map((k) => {
+								const c = T[k];
+								const whop = k === "whop";
+								const r = whop ? rate(c.reactions + c.comments + c.acks + c.clicks, c.views) : rate(c.sent, c.sent + c.failed);
+								return (
+									<Link key={k} href={href({ ch: ch === k ? "all" : k })} prefetch={false} className={`an-plat-col${ch === k ? " on" : ""}`}>
+										<div className="an-plat-name"><BrandIcon kind={k} size={16} /> {KIND_LABEL[k]}</div>
+										{whop ? (
+											<>
+												<div className="an-plat-line"><span>Posts</span><b>{nf(data.published)}</b></div>
+												<div className="an-plat-line"><span>Views</span><b>{compact(c.views)}</b></div>
+												<div className="an-plat-line"><span>Engagement rate</span><b>{p1(r)}</b></div>
+											</>
+										) : (
+											<>
+												<div className="an-plat-line"><span>Sent</span><b>{nf(c.sent)}</b></div>
+												<div className="an-plat-line"><span>Clicks</span><b>{nf(c.clicks)}</b></div>
+												<div className="an-plat-line"><span>Delivery rate</span><b>{p1(r)}</b></div>
+											</>
+										)}
+										<div className="an-plat-bar"><i style={{ width: `${Math.max(r ? 4 : 0, Math.min(100, r ?? 0))}%` }} /></div>
+									</Link>
+								);
+							})}
+						</div>
+					</div>
+					<div className="an-insight"><span className="an-insight-ico"><Icon name="chart" size={16} /></span><span>{insight}</span></div>
 				</div>
-				<p className="an-muted">Click a platform to filter the whole page. Whop (in-app) shows views, reactions and comments in the same columns.</p>
-			</div>
-
-			<div className="an-card">
-				<h2 className="an-title">Top announcements</h2>
-				{top.length === 0 ? <p className="an-muted">No announcements yet.</p> : top.map((p: any) => (
-					<Link key={p.id} href={href({ post: p.id })} prefetch={false} className={`an-top${p.id === postId ? " on" : ""}`}>
-						<div className="an-bar-top"><span>{p.title}</span><span className="an-muted">{nf(scoreOf(p.id))} interactions</span></div>
-						<div className="an-bar"><i style={{ width: `${(scoreOf(p.id) / topMax) * 100}%` }} /></div>
-					</Link>
-				))}
-				<p className="an-muted">Click an announcement to see its breakdown by platform.</p>
+				<div className="an-card an-ana-card">
+					<div className="an-card-title"><h2>Top announcements</h2></div>
+					{rows.length === 0 ? (
+						<p className="an-muted">Nothing to rank yet.</p>
+					) : (
+						rows.map((r: any, i: number) => {
+							const fill = rows.every((x: any) => x.rate === null) ? (r.v / maxV) * 100 : ((r.rate ?? 0) / maxRate) * 100;
+							return (
+								<Link key={r.p.id} href={href({ post: r.p.id === postId ? "" : r.p.id })} prefetch={false} className={`an-top2${r.p.id === postId ? " on" : ""}`}>
+									<span className="an-rank">{i + 1}</span>
+									<div className="an-top2-main">
+										<b className="an-top2-title">{r.p.title}</b>
+										<span className="an-muted">{compact(r.v)} views &nbsp; {p1(r.rate)} engagement</span>
+									</div>
+									<div className="an-top2-bar"><i style={{ width: `${Math.max(8, fill)}%` }}><em>{p1(r.rate)}</em></i></div>
+								</Link>
+							);
+						})
+					)}
+				</div>
 			</div>
 
 			{sel && (
-				<div className="an-card">
-					<div className="an-row"><h2 className="an-title">{sel.title}</h2><Link href={href({ post: "" })} prefetch={false} className="an-link-btn">Close</Link></div>
-					<p className="an-muted">Published {new Date(sel.publish_at).toUTCString().slice(0, 22)} UTC</p>
-					<div className="an-ptable">
-						<div className="an-prow head d"><span>Platform</span><span>Status</span><span>Clicks</span><span>Views / reactions / comments</span></div>
+				<div className="an-card an-ana-card">
+					<div className="an-card-title"><h2>{sel.title}</h2><Link href={href({ post: "" })} prefetch={false} className="an-link-btn">Close</Link></div>
+					<p className="an-muted">Published {new Date(sel.publish_at).toUTCString().slice(0, 22)} UTC. Counts below are for the last {range} days.</p>
+					<div className="an-plat">
 						{KINDS.map((k) => {
-							const c = selData[k] ?? {};
-							const pend = sel.deliver && !sel.delivered_at ? (k === "push" ? sel.deliver.push : k === "email" ? sel.deliver.email : k === "chat" ? sel.deliver.chat : k === "forum" ? sel.deliver.forum : false) : false;
-							const st = k === "whop" ? "Posted" : c.failed ? "Failed" : c.sent ? "Delivered" : pend ? "Pending" : "Not sent";
+							const c = data.perPost[sel.id]?.[k] ?? {};
+							const whop = k === "whop";
+							const status = whop ? "Posted" : c.failed ? "Failed" : c.sent ? "Delivered" : "Not sent";
 							return (
-								<div key={k} className="an-prow d">
-									<span className="an-pl"><BrandIcon kind={k} size={16} />{KIND_LABEL[k]}</span>
-									<span><span className={`an-pill ${st === "Failed" ? "bad" : st === "Delivered" || st === "Posted" ? "ok" : ""}`}>{st}</span></span>
-									<span>{nf(c.clicks ?? 0)}</span>
-									<span>{k === "whop" ? `${nf(c.views ?? 0)} / ${nf(c.reactions ?? 0)} / ${nf(c.comments ?? 0)}` : "-"}</span>
+								<div key={k} className="an-plat-col static">
+									<div className="an-plat-name"><BrandIcon kind={k} size={16} /> {KIND_LABEL[k]}</div>
+									<div className="an-plat-line"><span>Status</span><b className={status === "Failed" ? "bad" : status === "Not sent" ? "" : "ok"}>{status}</b></div>
+									<div className="an-plat-line"><span>Clicks</span><b>{nf(c.clicks ?? 0)}</b></div>
+									{whop && <div className="an-plat-line"><span>Views</span><b>{nf(c.views ?? 0)}</b></div>}
+									{whop && <div className="an-plat-line"><span>Reactions</span><b>{nf(c.reactions ?? 0)}</b></div>}
+									{whop && <div className="an-plat-line"><span>Comments</span><b>{nf(c.comments ?? 0)}</b></div>}
 								</div>
 							);
 						})}
 					</div>
 					{selErrors.length > 0 && (
-						<div>
-							<div className="an-list-head">Failed deliveries</div>
+						<div style={{ marginTop: 12 }}>
 							{selErrors.map((l: any, i: number) => <p key={i} className="an-error"><b>{l.channel}:</b> {l.detail}</p>)}
 						</div>
 					)}
@@ -219,37 +264,37 @@ export async function AnalyticsView({ experienceId, posts, plan, stats, searchPa
 		</>
 	);
 
-	return (
-		<>
-			<div className="an-row">
-				<div className="an-head"><h1>Analytics</h1><p className="an-muted">Performance across Whop, Discord, Telegram, push and more</p></div>
-				{f.csvExport ? <ExportButton csv={csv} filename="announcements.csv" /> : <span className="an-badge"><Icon name="lock" size={11} /> Export CSV · Business</span>}
+	const menu = (label: string, items: [string, string, boolean][]) => (
+		<details className="an-dd">
+			<summary>{label}<Icon name="chevron" size={12} /></summary>
+			<div className="an-dd-menu">
+				{items.map(([text, to, on]) => (
+					<Link key={text} href={to} prefetch={false} className={on ? "on" : ""}>{text}</Link>
+				))}
 			</div>
+		</details>
+	);
 
-			<div className="an-filters">
-				<div className="an-seg">{[7, 14, 30].map((r) => <Link key={r} href={href({ range: r })} prefetch={false} className={`an-seglink${range === r ? " on" : ""}`}>{r} days</Link>)}</div>
-				<div className="an-seg">
-					<Link href={href({ ch: "all" })} prefetch={false} className={`an-seglink${ch === "all" ? " on" : ""}`}>All</Link>
-					{KINDS.map((k) => <Link key={k} href={href({ ch: k })} prefetch={false} className={`an-seglink${ch === k ? " on" : ""}`}><BrandIcon kind={k} size={14} />{KIND_LABEL[k].replace(" (in-app)", "")}</Link>)}
+	return (
+		<div className="an-ana">
+			<div className="an-ana-head">
+				<div className="an-head">
+					<h1>Analytics</h1>
+					<p className="an-muted">Understand how your community responds across every channel</p>
+				</div>
+				<div className="an-ana-tools">
+					{menu(rangeLabel, [[`Last 7 days`, href({ range: 7 }), range === 7], [`Last 14 days`, href({ range: 14 }), range === 14], [`Last 30 days`, href({ range: 30 }), range === 30], [`Last 90 days`, href({ range: 90 }), range === 90]])}
+					{menu(ch === "all" ? "All channels" : KIND_LABEL[ch], [["All channels", href({ ch: "all" }), ch === "all"], ...KINDS.map((k): [string, string, boolean] => [KIND_LABEL[k], href({ ch: k }), ch === k])])}
+					{f.csvExport ? (
+						<ExportButton csv={csv} filename="announcements.csv" />
+					) : (
+						<span className="an-badge"><Icon name="lock" size={11} /> Export report · Business</span>
+					)}
 				</div>
 			</div>
-
-			<div className="an-kpis">
-				<Kpi icon="megaphone" label="Announcements sent" value={nf(published)} hint="Published in this period" />
-				<Kpi icon="send" label="Deliveries" value={nf(sent + failed)} hint={`${pct(sent, sent + failed)} delivered, ${nf(failed)} failed`} />
-				<Kpi icon="eye" label="Views" value={inApp ? nf(views) : "-"} hint="Opened inside Whop" />
-				<Kpi icon="users" label="Reactions" value={inApp ? nf(reactions) : "-"} hint="Emoji reactions inside Whop" />
-				<Kpi icon="comment" label="Comments" value={inApp ? nf(comments) : "-"} hint="Replies inside Whop" />
-				<Kpi icon="link" label="Clicks" value={nf(clicks)} hint="Links and product buttons" />
-				<Kpi icon="check" label="Read-confirm rate" value={pct(ackDone, ackViews)} hint="Members who tapped I've read this" />
-				<Kpi icon="chart" label="Engagement rate" value={inApp && views ? pct(engaged, views) : "-"} hint="Interactions per view" />
-			</div>
-
-						{data.warnings?.length > 0 && <div className="an-card"><p className="an-muted">Some numbers could not be loaded ({data.warnings.join(", ")}). Everything else on this page is accurate.{data.warnings.includes("click tracking") ? " Click counts need the one-time click_events setup in Supabase." : ""}</p></div>}
-
-			{f.fullAnalytics ? charts : (
+			{f.fullAnalytics ? body : (
 				<div className="an-lockwrap">
-					<div className="blur">{charts}</div>
+					<div className="blur">{body}</div>
 					<div className="an-lockover">
 						<Icon name="lock" size={22} />
 						<span>Charts and platform breakdowns are on Pro</span>
@@ -257,6 +302,6 @@ export async function AnalyticsView({ experienceId, posts, plan, stats, searchPa
 					</div>
 				</div>
 			)}
-		</>
+		</div>
 	);
 }
