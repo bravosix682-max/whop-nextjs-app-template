@@ -13,15 +13,16 @@ import {
 import { emailReady } from "@/lib/deliver";
 import { FEATURES, PLAN_NAMES, PLAN_PRICES } from "@/lib/plans";
 import { GRACE_DAYS, getPlanInfo, getStats, listAnnouncements } from "@/lib/supabase";
-import { hasProductAccess, userInfo } from "@/lib/whop-data";
+import { userCards } from "@/lib/profile";
+import { companyOf, hasProductAccess } from "@/lib/whop-data";
 import { whopsdk } from "@/lib/whop-sdk";
 import "./announcements.css";
 import * as act from "./actions";
 import * as act2 from "./actions2";
+import * as act3 from "./actions3";
 import { BansPanel } from "./bans";
 import { Reactions } from "./reactions";
 import { UpgradeButton } from "./billing-ui";
-import { Comments } from "./comments";
 import { CreateForm } from "./create-form";
 import { CountUp, PostActions } from "./extras";
 import { Icon } from "./icons";
@@ -45,7 +46,9 @@ import {
 	NotificationsCard,
 	SpamCard,
 } from "./settings";
+import { PostItem } from "./post-item";
 import { Shell } from "./shell";
+import { ThemePill } from "./theme-pill";
 import { ViewTracker } from "./view-tracker";
 
 const PLAN_CARDS = (withEmail: boolean) => [
@@ -83,6 +86,7 @@ const PLAN_CARDS = (withEmail: boolean) => [
 		plan: "business",
 		blurb: "For brands running serious communities",
 		items: [
+			"Everything in Pro",
 			"User ban list",
 			"@ mention members",
 			"A/B test two headlines",
@@ -129,7 +133,7 @@ const FALLBACK_INFO = { plan: "starter", stored: "starter", paidUntil: null, pai
 
 export default async function ExperiencePage({ params, searchParams }: any) {
 	const { experienceId } = await params;
-	const { view: viewParam, edit } = await searchParams;
+	const { view: viewParam, edit, post: openPostId } = await searchParams;
 	const basePath = `/experiences/${experienceId}`;
 
 	const listP = listAnnouncements(experienceId)
@@ -158,7 +162,6 @@ export default async function ExperiencePage({ params, searchParams }: any) {
 	const [{ rows: all, failed: loadError }, planInfo, stats, comments, prefs, restricted] =
 		await Promise.all([listP, infoP, statsP, commentsP, prefsP, banP]);
 
-	const me = await userInfo(userId).catch(() => ({ name: "", handle: "" }));
 	const plan = planInfo.plan;
 	const f = FEATURES[plan];
 	const creator = isAdmin;
@@ -182,7 +185,7 @@ export default async function ExperiencePage({ params, searchParams }: any) {
 		hint: String(r.secret).slice(-4),
 	}));
 	const logRows =
-		creator && view === "settings" ? await listLog(experienceId, 40).catch(() => []) : [];
+		creator && view === "settings" ? await listLog(experienceId, 15).catch(() => []) : [];
 
 	const now = Date.now();
 	let visible = creator ? all : all.filter((a: any) => isLiveAt(a, now));
@@ -216,6 +219,30 @@ export default async function ExperiencePage({ params, searchParams }: any) {
 		</Link>
 	);
 
+	// everything the new post cards need: Whop profile pictures, comment counts, the share link
+	const company: any = await companyOf(experienceId).catch(() => null);
+	const shareBase = company?.route ? `https://whop.com/${company.route}/${experienceId}/app` : "";
+	const commentCount: Record<string, number> = {};
+	const lastComment: Record<string, any> = {};
+	for (const cm of comments) {
+		commentCount[cm.announcement_id] = (commentCount[cm.announcement_id] ?? 0) + 1;
+		const prev = lastComment[cm.announcement_id];
+		if (!prev || new Date(cm.created_at).getTime() > new Date(prev.created_at).getTime()) lastComment[cm.announcement_id] = cm;
+	}
+	const cards = await userCards([
+		userId,
+		...visible.map((a: any) => a.author_id),
+		...visible.map((a: any) => lastComment[a.id]?.user_id),
+	]);
+	const meCard = cards[userId] ?? { name: "", avatar: "" };
+	const thread = {
+		load: B(act3.loadThread),
+		onAdd: B(act3.addThreadComment),
+		onEdit: B(act3.editThreadComment),
+		onDelete: B(act.deleteComment),
+		onLike: B(act3.likeThreadComment),
+	};
+
 	const renderPost = (a: any) => {
 		const s: any = stats[a.id];
 		const scheduled = new Date(a.publish_at).getTime() > now;
@@ -223,22 +250,37 @@ export default async function ExperiencePage({ params, searchParams }: any) {
 		const targeted = Array.isArray(a.target_products) && a.target_products.length > 0;
 		const shownTitle =
 			!isAdmin && a.alt_title && variantFor(userId, a.id) === "b" ? a.alt_title : a.title;
+		const author = cards[a.author_id] ?? { name: "Admin", handle: "", avatar: "" };
+		const last = lastComment[a.id];
+		const lastCard = last ? cards[last.user_id] : null;
+		const hasTags = a.pinned || a.priority !== "normal" || (creator && targeted) || scheduled || expired;
+		const reactionTotal = Object.values(s?.reaction_counts ?? {}).reduce((n: number, v: any) => n + Number(v), 0);
 		return (
-			<article key={a.id} className="an-card">
-				<div className="an-card-top">
-					<div className="an-tags">
-						{a.pinned && (
-							<span className="an-tag pin">
-								<Icon name="pin" size={13} /> Pinned
-							</span>
-						)}
-						{a.priority !== "normal" && <span className={`an-tag ${a.priority}`}>{a.priority}</span>}
-						{creator && targeted && <span className="an-tag target">Targeted</span>}
-						{scheduled && <span className="an-tag">Scheduled</span>}
-						{expired && <span className="an-tag">Expired</span>}
-						<span className="an-muted">{when(a.publish_at)}</span>
-					</div>
-					{creator && (
+			<PostItem
+				key={a.id}
+				id={a.id}
+				flat={!creator}
+				openInitially={openPostId === a.id}
+				author={{ name: author.name, handle: author.handle, avatar: author.avatar }}
+				timeLabel={when(a.publish_at)}
+				title={shownTitle}
+				tags={
+					hasTags ? (
+						<div className="an-tags">
+							{a.pinned && (
+								<span className="an-tag pin">
+									<Icon name="pin" size={13} /> Pinned
+								</span>
+							)}
+							{a.priority !== "normal" && <span className={`an-tag ${a.priority}`}>{a.priority}</span>}
+							{creator && targeted && <span className="an-tag target">Targeted</span>}
+							{scheduled && <span className="an-tag">Scheduled</span>}
+							{expired && <span className="an-tag">Expired</span>}
+						</div>
+					) : null
+				}
+				adminActions={
+					creator ? (
 						<PostActions
 							id={a.id}
 							pinned={a.pinned}
@@ -246,57 +288,61 @@ export default async function ExperiencePage({ params, searchParams }: any) {
 							onPin={B(act.pin)}
 							onDelete={B(act.remove)}
 						/>
-					)}
-				</div>
-				<h2 className="an-title">{shownTitle}</h2>
-				<RichText text={a.body} postId={a.id} />
-				<AttachmentList items={a.attachments ?? []} />
-				<ProductCards items={a.target_products} postId={a.id} />
-				<TranslateBox postId={a.id} onTranslate={B(act.translatePost)} />
-				{a.event_at && <Countdown target={a.event_at} />}
-				{a.poll && (
-					<PollBlock
-						id={a.id}
-						poll={a.poll}
-						counts={s?.vote_counts ?? {}}
-						myVote={s?.my_vote ?? null}
-						showResults={creator}
-						onVote={B(act.vote)}
-					/>
-				)}
-				{a.require_ack &&
-					(creator ? (
-						<span className="an-muted">Members must confirm they read this</span>
-					) : (
-						<AckButton id={a.id} done={s?.my_ack ?? false} onAck={B(act.ack)} />
-					))}
-				<div className="an-card-foot">
+					) : null
+				}
+				body={<RichText text={a.body} />}
+				attachments={<AttachmentList items={a.attachments ?? []} />}
+				extras={
+					<>
+						<ProductCards items={a.target_products} postId={a.id} />
+						{a.event_at && <Countdown target={a.event_at} />}
+						{a.poll && (
+							<PollBlock
+								id={a.id}
+								poll={a.poll}
+								counts={s?.vote_counts ?? {}}
+								myVote={s?.my_vote ?? null}
+								showResults={creator}
+								onVote={B(act.vote)}
+							/>
+						)}
+						{a.require_ack &&
+							(creator ? (
+								<span className="an-muted">Members must confirm they read this</span>
+							) : (
+								<AckButton id={a.id} done={s?.my_ack ?? false} onAck={B(act.ack)} />
+							))}
+					</>
+				}
+				translate={<TranslateBox postId={a.id} onTranslate={B(act.translatePost)} />}
+				reactions={
 					<Reactions
 						id={a.id}
 						counts={s?.reaction_counts ?? {}}
 						mine={s?.my_reactions ?? []}
 						onReact={B(act2.react)}
 					/>
-					<div className="an-meta">
-						<span>
-							<Icon name="eye" size={14} />
-							{(s?.view_count ?? 0).toLocaleString("en-US")}
-						</span>
-						{a.require_ack && <span>{s?.ack_count ?? 0} confirmed</span>}
-					</div>
-				</div>
-				<Comments
-					postId={a.id}
-					enabled={a.comments_enabled !== false}
-					initial={comments.filter((cm: any) => cm.announcement_id === a.id)}
-					isAdmin={isAdmin}
-					meId={userId}
-					meName={me.name}
-					restricted={restricted}
-					onAdd={B(act.addComment)}
-					onDelete={B(act.deleteComment)}
-				/>
-			</article>
+				}
+				stats={{ views: s?.view_count ?? 0, reactions: reactionTotal }}
+				commentCount={commentCount[a.id] ?? 0}
+				latest={
+					last
+						? {
+								name: lastCard?.name && lastCard.name !== "Member" ? lastCard.name : last.user_name || "Member",
+								handle: lastCard?.handle || last.user_handle || "",
+								avatar: lastCard?.avatar || "",
+								body: last.body,
+								when: when(last.created_at),
+							}
+						: null
+				}
+				shareUrl={shareBase ? `${shareBase}/p/${a.id}/` : ""}
+				shareTitle={shownTitle}
+				me={{ name: meCard.name, avatar: meCard.avatar }}
+				enabled={a.comments_enabled !== false}
+				restricted={restricted}
+				thread={thread}
+			/>
 		);
 	};
 
@@ -309,10 +355,30 @@ export default async function ExperiencePage({ params, searchParams }: any) {
 				</p>
 			)}
 			{loadError && <p className="an-muted">Couldn't load announcements. Please try again.</p>}
-			{!loadError && visible.length === 0 && <p className="an-muted">No announcements yet.</p>}
+			{!loadError && visible.length === 0 && <p className="an-mfeed-empty an-muted">No announcements yet.</p>}
 			{visible.map(renderPost)}
 		</>
 	);
+
+	// Members get a minimal feed: no sidebar, no app name, no create box. Whop's own sidebar is the navigation.
+	if (!creator) {
+		return (
+			<Shell>
+				{trackRows.length > 0 && (
+					<ViewTracker
+						key={trackRows.map((r: any) => r.id).join(",")}
+						action={act.markSeen.bind(null, experienceId, trackRows)}
+					/>
+				)}
+				<main className="an-mfeed">
+					<div className="an-mfeed-bar">
+						<ThemePill />
+					</div>
+					<div className="an-mfeed-list">{feed}</div>
+				</main>
+			</Shell>
+		);
+	}
 
 	let content: any;
 
@@ -610,7 +676,7 @@ export default async function ExperiencePage({ params, searchParams }: any) {
 							unban={B(act.unbanAction)}
 							upgradeHref={plansHref}
 						/>
-						<LogCard rows={logRows} posts={all.map((p: any) => ({ id: p.id, title: p.title, body: p.body }))} />
+						<LogCard rows={logRows} />
 					</>
 				)}
 			</>
