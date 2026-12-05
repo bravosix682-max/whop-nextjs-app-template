@@ -1571,3 +1571,107 @@ button.an-act:hover { color: var(--accent); background: rgba(255, 90, 31, .1); }
 	.an-post-grid { gap: 10px; }
 	.an-share { width: 100%; }
 }
+
+/* ===== members see only the post cards (same look as the admin feed) + the new sidebar logo (keep at the END) ===== */
+.an-mfeed { width: 100%; max-width: 760px; margin: 0 auto; padding: 16px 16px 100px; }
+.an-mfeed-list { display: flex; flex-direction: column; gap: 16px; }
+.an-logo-img { width: 44px; height: 44px; border-radius: 12px; display: block; flex: none; box-shadow: 0 6px 18px rgba(255, 90, 31, .28); }
+
+@media (max-width: 640px) {
+	.an-mfeed { padding: 10px 10px 100px; }
+	.an-mfeed-list { gap: 12px; }
+	.an-post.an-card { padding: 14px; }
+	.an-post-grid { gap: 10px; }
+}
+
+/* ===== phone and tablet layer: layout, taps and touches (keep at the VERY END of announcements.css) ===== */
+
+/* ---- every screen: no accidental sideways scroll, no tap delay, no grey tap flash ---- */
+.an-root { -webkit-tap-highlight-color: transparent; overflow-x: clip; }
+.an-root button, .an-root a, .an-root summary, .an-root label, .an-root select, .an-root [role="button"] { touch-action: manipulation; }
+.an-root button { -webkit-user-select: none; user-select: none; }
+.an-root img, .an-root video { max-width: 100%; }
+.an-root pre, .an-root code { white-space: pre-wrap; overflow-wrap: anywhere; }
+
+/* nav labels: full text on desktop, short text on phones and tablets */
+.an-nl-short { display: none; }
+
+/* dropdown buttons (analytics) and the share dialog */
+.an-dd-btn { display: inline-flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 16px; border-radius: 14px; border: 1px solid var(--border); background: var(--soft); color: var(--text); font-weight: 600; font-size: 14px; transition: border-color .15s; }
+.an-dd-btn:hover, .an-dd-btn.open { border-color: var(--accent); }
+.an-pop .an-list-item { display: block; text-decoration: none; }
+.an-share-hint { padding: 2px 8px 6px; font-size: 13px; }
+
+/* ---- touch screens: bigger targets, no hover-only controls ---- */
+@media (pointer: coarse) {
+	.an-icon-act { width: 44px; height: 44px; }
+	.an-icon-act.sm { width: 40px; height: 40px; }
+	.an-tool { min-width: 40px; min-height: 40px; }
+	.an-list-item { min-height: 46px; display: flex; align-items: center; }
+	.an-chip, .an-btn-ghost, .an-btn-danger, .an-tr-btn, .an-act, .an-ct-act, .an-ct-sort, .an-ct-toggle, .an-viewall, .an-dd-btn { min-height: 42px; }
+	.an-btn, .an-btn-primary { min-height: 44px; }
+	.an-cm2-del { opacity: .85; }
+	.an-root input:not([type="checkbox"]):not([type="radio"]), .an-root textarea, .an-root select { font-size: 16px; }
+	.an-root button:active, .an-root .an-nav a:active { transform: scale(.97); }
+}
+
+/* ---- tablets: a slim icon rail instead of the wide sidebar ---- */
+@media (min-width: 761px) and (max-width: 1023px) {
+	.an-root { padding: 14px; }
+	.an-shell { grid-template-columns: 88px minmax(0, 1fr); gap: 14px; }
+	.an-side { padding: 14px 8px; align-items: center; top: 14px; min-height: 0; }
+	.an-brand { padding: 0; justify-content: center; flex: none; }
+	.an-brand-text, .an-upgrade, .an-spacer { display: none; }
+	.an-nav { width: 100%; }
+	.an-nav a { flex-direction: column; justify-content: center; text-align: center; gap: 5px; padding: 11px 4px; font-size: 11px; line-height: 1.15; }
+	.an-nav a svg { width: 22px; height: 22px; }
+	.an-nl-full { display: none; }
+	.an-nl-short { display: inline; }
+	.an-ana-head { flex-wrap: wrap; }
+}
+
+/* ---- phones: a compact bar that stays at the top, all five tabs always visible ---- */
+@media (max-width: 760px) {
+	.an-root { padding: 0 10px 28px; font-size: 14px; }
+	.an-shell { gap: 12px; }
+	.an-side {
+		position: sticky; top: 0; z-index: 30; animation: none;
+		flex-direction: row; flex-wrap: nowrap; align-items: center; gap: 6px;
+		min-height: 0; width: calc(100% + 20px); max-width: none; margin: 0 -10px; padding: 8px 10px;
+		border-left: 0; border-right: 0; border-top: 0; border-radius: 0 0 20px 20px; box-shadow: 0 8px 20px rgba(0, 0, 0, .25);
+	}
+	.an-brand { order: 0; flex: none; padding: 0; }
+	.an-brand-text, .an-upgrade, .an-spacer { display: none; }
+	.an-logo-img, .an-logo { width: 38px; height: 38px; border-radius: 11px; }
+	.an-nav { order: 0; flex: 1 1 auto; width: auto; overflow: visible; gap: 2px; padding: 0; }
+	.an-nav a { flex: 1 1 0; min-width: 0; flex-direction: column; justify-content: center; align-items: center; gap: 3px; padding: 7px 2px; border-radius: 12px; font-size: 10.5px; line-height: 1.1; text-align: center; white-space: nowrap; }
+	.an-nav a svg { width: 21px; height: 21px; }
+	.an-nl-full { display: none; }
+	.an-nl-short { display: inline; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+
+	/* analytics */
+	.an-ana-head { gap: 10px; }
+	.an-ana-tools { width: 100%; }
+	.an-ana-tools > * { flex: 1 1 auto; }
+	.an-ana-tools .an-dd-btn { width: 100%; }
+	.an-kpis2 { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+	.an-kpi { padding: 14px; border-radius: 18px; }
+	.an-kpi-label { font-size: 13px; }
+	.an-kpi-value { font-size: 30px; }
+	.an-delta { font-size: 12px; }
+	.an-ana-card { padding: 16px; }
+	.an-card-title h2 { font-size: 18px; }
+	.an-plat { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+	.an-top2-title { font-size: 15px; }
+
+	/* create form: the toolbar scrolls sideways instead of wrapping into a tall block */
+	.an-tools { flex-wrap: nowrap; overflow-x: auto; -webkit-overflow-scrolling: touch; scrollbar-width: none; }
+	.an-tools::-webkit-scrollbar { display: none; }
+	.an-tools > * { flex: none; }
+
+	/* settings and ban list */
+	.an-member { flex-wrap: wrap; row-gap: 8px; }
+	.an-members-scroll { max-height: 55vh; }
+	.an-set-head { align-items: flex-start; }
+	.an-row { flex-wrap: wrap; }
+}

@@ -21,9 +21,25 @@ export function PostDialog({
 		document.addEventListener("keydown", key);
 		const prev = document.body.style.overflow;
 		document.body.style.overflow = "hidden";
+		// the phone's Back button closes this screen instead of leaving the page
+		let popped = false;
+		try {
+			window.history.pushState({ __NA: true, anDlg: true }, "");
+		} catch {}
+		const onPop = () => {
+			popped = true;
+			onClose();
+		};
+		window.addEventListener("popstate", onPop);
 		return () => {
 			document.removeEventListener("keydown", key);
 			document.body.style.overflow = prev;
+			window.removeEventListener("popstate", onPop);
+			if (!popped) {
+				try {
+					if (window.history.state && window.history.state.anDlg) window.history.back();
+				} catch {}
+			}
 		};
 	}, []);
 

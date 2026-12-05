@@ -3,6 +3,7 @@
 
 import Link from "next/link";
 import { useEffect, useState, useTransition } from "react";
+import { Avatar } from "./avatar";
 import { Icon } from "./icons";
 
 export function BansPanel({ locked, load, ban, unban, upgradeHref }: any) {
@@ -125,7 +126,7 @@ export function BansPanel({ locked, load, ban, unban, upgradeHref }: any) {
 								) : (
 									list.map((m: any) => (
 										<div className="an-member" key={m.id}>
-											<span className="an-avatar">{(m.name || m.handle || "?").charAt(0).toUpperCase()}</span>
+											<Avatar url={m.avatar} size={42} label={m.name || m.handle} />
 											<div className="an-grow">
 												<b>{m.name || m.handle}</b>
 												{m.handle ? <div className="an-muted">@{m.handle}</div> : null}

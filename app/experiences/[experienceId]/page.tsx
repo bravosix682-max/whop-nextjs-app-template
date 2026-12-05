@@ -48,7 +48,6 @@ import {
 } from "./settings";
 import { PostItem } from "./post-item";
 import { Shell } from "./shell";
-import { ThemePill } from "./theme-pill";
 import { ViewTracker } from "./view-tracker";
 
 const PLAN_CARDS = (withEmail: boolean) => [
@@ -215,7 +214,8 @@ export default async function ExperiencePage({ params, searchParams }: any) {
 	const nav = (v: string, label: string, icon: string, href: string) => (
 		<Link key={v} href={href} prefetch={false} className={view === v ? "on" : ""}>
 			<Icon name={icon} size={18} />
-			{label}
+			<span className="an-nl-full">{label}</span>
+			<span className="an-nl-short">{label === "Announcements" ? "Feed" : label}</span>
 		</Link>
 	);
 
@@ -259,7 +259,7 @@ export default async function ExperiencePage({ params, searchParams }: any) {
 			<PostItem
 				key={a.id}
 				id={a.id}
-				flat={!creator}
+				flat={false}
 				openInitially={openPostId === a.id}
 				author={{ name: author.name, handle: author.handle, avatar: author.avatar }}
 				timeLabel={when(a.publish_at)}
@@ -371,9 +371,6 @@ export default async function ExperiencePage({ params, searchParams }: any) {
 					/>
 				)}
 				<main className="an-mfeed">
-					<div className="an-mfeed-bar">
-						<ThemePill />
-					</div>
 					<div className="an-mfeed-list">{feed}</div>
 				</main>
 			</Shell>
@@ -706,10 +703,8 @@ export default async function ExperiencePage({ params, searchParams }: any) {
 			<div className="an-shell">
 				<aside className="an-side">
 					<div className="an-brand">
-						<span className="an-logo">
-							<Icon name="megaphone" size={20} />
-						</span>
-						<div>
+						<img className="an-logo-img" src="/announcements-logo.png" alt="" width={44} height={44} />
+						<div className="an-brand-text">
 							<div className="an-brand-name">Announcements</div>
 							{creator && <div className="an-muted">{PLAN_NAMES[plan]} plan</div>}
 						</div>

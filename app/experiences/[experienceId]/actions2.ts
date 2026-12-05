@@ -6,6 +6,7 @@ import { cached, claim } from "@/lib/cache";
 import { getPrefs, isBannedRow, listBans, reactionOn } from "@/lib/delivery-db";
 import { notifyExperience } from "@/lib/notify";
 import { activityPeople } from "@/lib/people";
+import { userCards } from "@/lib/profile";
 import { FEATURES } from "@/lib/plans";
 import { getAnnouncement, getPlanInfo, listAnnouncements, toggleReaction } from "@/lib/supabase";
 import { companyOf, listMembers, userInfo } from "@/lib/whop-data";
@@ -105,6 +106,9 @@ export async function fetchMembers(experienceId: string) {
 			members.push({ id: b.user_id, name: b.name ?? "", handle: b.handle ?? "", banned: true });
 		}
 	}
+	// show each person's own Whop profile picture
+	const cards = await userCards(members.map((m: any) => m.id)).catch(() => ({}));
+	for (const m of members) m.avatar = cards[m.id]?.avatar ?? "";
 	const note =
 		p.source === "activity"
 			? "Showing members who viewed, reacted or commented on your announcements."

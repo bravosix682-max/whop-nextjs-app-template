@@ -5,6 +5,7 @@ import { compact } from "@/lib/chart-math";
 import { listChannels } from "@/lib/delivery-db";
 import { FEATURES } from "@/lib/plans";
 import { AnalyticsChart } from "./analytics-chart";
+import { AnaMenu } from "./analytics-menu";
 import { BrandIcon } from "./brand";
 import { Icon } from "./icons";
 import { ExportButton } from "./interactive";
@@ -264,16 +265,7 @@ export async function AnalyticsView({ experienceId, posts, plan, searchParams }:
 		</>
 	);
 
-	const menu = (label: string, items: [string, string, boolean][]) => (
-		<details className="an-dd">
-			<summary>{label}<Icon name="chevron" size={12} /></summary>
-			<div className="an-dd-menu">
-				{items.map(([text, to, on]) => (
-					<Link key={text} href={to} prefetch={false} className={on ? "on" : ""}>{text}</Link>
-				))}
-			</div>
-		</details>
-	);
+	const menu = (label: string, items: [string, string, boolean][]) => <AnaMenu label={label} items={items} />;
 
 	return (
 		<div className="an-ana">

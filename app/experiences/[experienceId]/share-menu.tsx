@@ -1,28 +1,15 @@
 // @ts-nocheck
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { G } from "./glyphs";
 
+// Tap Share -> the phone's own share sheet opens (WhatsApp, Messages, Quick Share and so on).
+// Where a phone or browser doesn't allow that, a small dialog with the link and a Copy button opens instead.
 export function ShareMenu({ url, title }: any) {
 	const [open, setOpen] = useState(false);
 	const [copied, setCopied] = useState(false);
-	const [canNative, setCanNative] = useState(false);
-	useEffect(() => {
-		setCanNative(typeof navigator !== "undefined" && typeof navigator.share === "function");
-	}, []);
 	if (!url) return null;
-	const u = encodeURIComponent(url);
-	const t = encodeURIComponent(title || "Announcement");
-	const targets: [string, string][] = [
-		["WhatsApp", `https://wa.me/?text=${t}%20${u}`],
-		["Telegram", `https://t.me/share/url?url=${u}&text=${t}`],
-		["X (Twitter)", `https://twitter.com/intent/tweet?text=${t}&url=${u}`],
-		["Facebook", `https://www.facebook.com/sharer/sharer.php?u=${u}`],
-		["LinkedIn", `https://www.linkedin.com/sharing/share-offsite/?url=${u}`],
-		["Reddit", `https://www.reddit.com/submit?url=${u}&title=${t}`],
-		["Email", `mailto:?subject=${t}&body=${u}`],
-	];
 
 	async function copy() {
 		try {
@@ -43,15 +30,28 @@ export function ShareMenu({ url, title }: any) {
 		setTimeout(() => setCopied(false), 1800);
 	}
 
+	async function share() {
+		const data = { title: title || "Announcement", text: title || "Announcement", url };
+		try {
+			if (typeof navigator !== "undefined" && typeof navigator.share === "function" && (!navigator.canShare || navigator.canShare(data))) {
+				await navigator.share(data);
+				return;
+			}
+		} catch (e: any) {
+			if (e && e.name === "AbortError") return; // the person closed the sheet
+		}
+		setOpen(true);
+	}
+
 	return (
 		<div className="an-pop-wrap">
-			<button type="button" className="an-icon-act" aria-label="Share post" title="Share" onClick={() => setOpen(!open)}>
+			<button type="button" className="an-icon-act" aria-label="Share post" title="Share" onClick={share}>
 				<G name="share" size={18} />
 			</button>
 			{open && (
 				<>
 					<div className="an-backdrop" onClick={() => setOpen(false)} />
-					<div className="an-pop wide right an-share">
+					<div className="an-pop wide right an-share" role="dialog" aria-label="Share this post">
 						<div className="an-sheet-grip" />
 						<div className="an-share-title">Share this post</div>
 						<div className="an-share-link">
@@ -61,25 +61,7 @@ export function ShareMenu({ url, title }: any) {
 								{copied ? "Copied" : "Copy link"}
 							</button>
 						</div>
-						<div className="an-list">
-							{canNative && (
-								<button
-									type="button"
-									className="an-list-item"
-									onClick={() => {
-										navigator.share({ title, url }).catch(() => {});
-										setOpen(false);
-									}}
-								>
-									Share via your device...
-								</button>
-							)}
-							{targets.map(([name, href]) => (
-								<a key={name} className="an-list-item" href={href} target="_blank" rel="noopener noreferrer" onClick={() => setOpen(false)}>
-									{name}
-								</a>
-							))}
-						</div>
+						<p className="an-muted an-share-hint">Paste the link anywhere to share this post.</p>
 					</div>
 				</>
 			)}

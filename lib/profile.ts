@@ -27,9 +27,15 @@ export async function userCard(userId: string): Promise<Card> {
 }
 
 export async function userCards(ids: string[]): Promise<Record<string, Card>> {
-	const uniq = [...new Set((ids ?? []).filter(Boolean))].slice(0, 60);
-	const list = await Promise.all(uniq.map((id) => userCard(id)));
+	const uniq = [...new Set((ids ?? []).filter(Boolean))].slice(0, 150);
 	const out: Record<string, Card> = {};
-	for (const c of list) out[c.id] = c;
+	let next = 0;
+	const worker = async () => {
+		while (next < uniq.length) {
+			const id = uniq[next++];
+			out[id] = await userCard(id);
+		}
+	};
+	await Promise.all(Array.from({ length: Math.min(8, uniq.length) }, worker));
 	return out;
 }
